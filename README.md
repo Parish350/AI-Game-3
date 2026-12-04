@@ -57,7 +57,13 @@ Then open your browser to **`http://localhost:3000`**.
 - **Level 8: Sawblade Circus** — Multiple spinning sawblades with tight hook timings.
 - **Level 9: Skyline Orbit** — High-velocity launch pads and orbital swings.
 - **Level 10: Master Gauntlet** — The ultimate test combining all mechanics!
-- **Infinite Swing (Endless Mode)**: Procedurally generated infinite obstacles, trampolines, and pins with distance tracking and high score saving!
+- **Infinite Swing (Endless Mode)**: Procedurally generated infinite challenge featuring:
+  - **4 Distinct Hook Types**:
+    - **Classic Hook (Cyan)**: Standard pendulum swing.
+    - **Bungee Spring Hook (Neon Pink)**: High-elasticity cord providing a massive catapult slingshot launch on release (`+32%` velocity)!
+    - **Rocket Thruster Hook (Gold / Flame Orange)**: Rocket fins around pin that ignite upon release, shooting stickman forward with a rocket thruster burst!
+    - **Gravity Vortex Hook (Cosmic Violet)**: Swirling singularity that accelerates orbital swing velocity and flings you across the sky!
+  - **AI Rival Stickmen**: Other runner stickmen with different skins (Ninja, Cyber, Superhero, etc.) swing on the hooks alongside you! Overtake them to trigger celebration fanfare and combo popups.
 
 ### 4. 🎭 6 Distinct Stickman Skins
 1. **Classic Guy**: The iconic stick figure with animated eyes and sneakers.

@@ -21,6 +21,187 @@ if (typeof CanvasRenderingContext2D !== 'undefined' && !CanvasRenderingContext2D
   };
 }
 
+// AI Rival Stickmen Manager for Endless Mode
+class RivalManager {
+  constructor(stickmanRenderer, physicsEngine) {
+    this.stickman = stickmanRenderer;
+    this.physics = physicsEngine;
+    this.rivals = [];
+    this.names = ['⚡ Shadow', '🔥 Blaze', '🚀 Comet', '✨ Nova', '🌪️ Vortex', '🟢 Slimey', '🥷 Kage', '⚡ Volt', '🎯 Apex'];
+    this.skins = ['ninja', 'cyber', 'superhero', 'golden', 'slime'];
+  }
+
+  clear() {
+    this.rivals = [];
+  }
+
+  reset(startX = 120, startY = 380) {
+    this.rivals = [];
+    // Spawn initial rivals positioned ahead on the endless course
+    const offsets = [340, 780];
+    for (let i = 0; i < offsets.length; i++) {
+      this.spawnRival(startX + offsets[i], startY - 40, i);
+    }
+  }
+
+  spawnRival(x, y, index) {
+    const skin = this.skins[index % this.skins.length];
+    const name = this.names[index % this.names.length];
+    const rival = {
+      id: `rival-${Date.now()}-${Math.random()}`,
+      name: name,
+      skin: skin,
+      x: x,
+      y: y,
+      vx: 380 + Math.random() * 90,
+      vy: 0,
+      radius: 16,
+      isHooked: false,
+      hookTarget: null,
+      ropeLength: 0,
+      rotation: 0,
+      angularVel: 0,
+      squashX: 1,
+      squashY: 1,
+      passed: false
+    };
+    this.rivals.push(rival);
+  }
+
+  update(dt, player, level, particles, audio, onOvertake) {
+    if (!level || !level.anchors) return;
+
+    for (let i = this.rivals.length - 1; i >= 0; i--) {
+      const r = this.rivals[i];
+
+      // Overtake detection: player was behind and now passed rival
+      if (!r.passed && player.x >= r.x && (player.x - r.x) < 250) {
+        r.passed = true;
+        if (onOvertake) onOvertake(r.name);
+      }
+
+      // Autonomous AI Hooking
+      if (!r.isHooked && r.vy > 30) {
+        const anchor = this.physics.findBestAnchor(r, level.anchors);
+        if (anchor && Math.hypot(r.x - anchor.x, r.y - anchor.y) < 540) {
+          this.physics.attachHook(r, anchor, null, null);
+        }
+      } else if (r.isHooked && r.hookTarget) {
+        // Release on forward upswing
+        if (r.x > r.hookTarget.x + 10 && r.vy < 0) {
+          this.physics.releaseHook(r, null);
+        }
+      }
+
+      // Physics update
+      r.squashX += (1 - r.squashX) * Math.min(1, dt * 14);
+      r.squashY += (1 - r.squashY) * Math.min(1, dt * 14);
+
+      if (r.isHooked && r.hookTarget) {
+        this.physics.updateSwinging(r, dt);
+      } else {
+        this.physics.updateFreeFlight(r, dt);
+      }
+
+      r.rotation += r.angularVel * dt;
+      r.angularVel *= Math.pow(0.96, dt * 60);
+
+      // Bounce pads interaction
+      if (level.bouncePads) {
+        for (const pad of level.bouncePads) {
+          if (
+            r.x + r.radius > pad.x &&
+            r.x - r.radius < pad.x + pad.width &&
+            r.y + r.radius >= pad.y - 10 &&
+            r.y - r.radius <= pad.y + pad.height + 10 &&
+            r.vy > -100
+          ) {
+            r.isHooked = false;
+            r.hookTarget = null;
+            r.vy = -Math.max(Math.abs(r.vy) * 1.35, pad.bounceForce || 1050);
+            r.vx = Math.max(r.vx, 320) + (pad.forwardBoost || 140);
+            r.y = pad.y - r.radius - 4;
+            r.squashX = 1.45;
+            r.squashY = 0.55;
+            r.angularVel = 14;
+          }
+        }
+      }
+
+      // Continuous recycling: if fallen into pit or left behind player, respawn ahead!
+      const pitY = level.pitY || 960;
+      if (r.y > pitY || r.x < player.x - 700) {
+        r.x = player.x + 360 + Math.random() * 450;
+        r.y = 260 + Math.random() * 120;
+        r.vx = 400 + Math.random() * 80;
+        r.vy = 0;
+        r.isHooked = false;
+        r.hookTarget = null;
+        r.passed = false;
+        r.skin = this.skins[Math.floor(Math.random() * this.skins.length)];
+        r.name = this.names[Math.floor(Math.random() * this.names.length)];
+      }
+
+      // If rival gets too far ahead (> 1600px), throttle speed to stay in competitive range
+      if (r.x > player.x + 1600) {
+        r.vx *= 0.985;
+      }
+    }
+  }
+
+  draw(ctx) {
+    for (const r of this.rivals) {
+      // Draw rival's rope if hooked
+      if (r.isHooked && r.hookTarget) {
+        const a = r.hookTarget;
+        const hookType = a.hookType || 'standard';
+        let ropeColor = '#00e5ff';
+        if (hookType === 'bungee') ropeColor = '#ff007f';
+        else if (hookType === 'boost') ropeColor = '#ffb700';
+        else if (hookType === 'gravity') ropeColor = '#b026ff';
+
+        ctx.save();
+        ctx.strokeStyle = ropeColor;
+        ctx.lineWidth = 2.5;
+        ctx.shadowColor = ropeColor;
+        ctx.shadowBlur = 8;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(r.x, r.y);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Draw stickman using the stickman renderer
+      const origSkin = this.stickman.currentSkin;
+      this.stickman.currentSkin = r.skin;
+      this.stickman.draw(ctx, r, null);
+      this.stickman.currentSkin = origSkin;
+
+      // Draw name tag badge above stickman
+      ctx.save();
+      ctx.font = 'bold 11px Outfit, sans-serif';
+      const textW = ctx.measureText(r.name).width;
+      const tagX = r.x;
+      const tagY = r.y - 32;
+
+      ctx.fillStyle = 'rgba(16, 20, 36, 0.88)';
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(tagX - textW / 2 - 7, tagY - 9, textW + 14, 18, 9);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(r.name, tagX, tagY);
+      ctx.restore();
+    }
+  }
+}
+
 class Game {
   constructor() {
     this.canvas = document.getElementById('gameCanvas');
@@ -30,6 +211,7 @@ class Game {
     this.stickman = new StickmanRenderer();
     this.physics = new PhysicsEngine();
     this.endlessGen = new EndlessGenerator();
+    this.rivals = new RivalManager(this.stickman, this.physics);
 
     // Game state
     this.state = 'PLAYING'; // PLAYING, VICTORY, GAMEOVER
@@ -174,6 +356,9 @@ class Game {
             this.physics.attachHook(this.player, target, audio, this.particles);
             this.swingsCount++;
             this.triggerScreenShake(2.5);
+            if (target.hookType === 'bungee') this.showCombo('⚡ BUNGEE HOOK!');
+            else if (target.hookType === 'boost') this.showCombo('🚀 ROCKET HOOK!');
+            else if (target.hookType === 'gravity') this.showCombo('🌀 GRAVITY HOOK!');
           }
         }
       }
@@ -182,7 +367,7 @@ class Game {
     const onEnd = (e) => {
       this.isPointerDown = false;
       if (this.state === 'PLAYING' && this.player.isHooked) {
-        this.physics.releaseHook(this.player, audio);
+        this.physics.releaseHook(this.player, audio, this.particles, (msg) => this.showCombo(msg));
       }
     };
 
@@ -355,6 +540,7 @@ class Game {
     if (this.ui.overlayPause) this.ui.overlayPause.classList.add('hidden');
 
     this.particles.clear();
+    if (this.rivals) this.rivals.clear();
 
     // Show tutorial hint only on Level 1
     if (this.currentLevel.id === 1) {
@@ -409,6 +595,7 @@ class Game {
     this.ui.tutorialOverlay.style.display = 'none';
 
     this.particles.clear();
+    if (this.rivals) this.rivals.reset(this.player.x, this.player.y);
   }
 
   startFromLedge() {
@@ -425,6 +612,9 @@ class Game {
       this.physics.attachHook(this.player, target, audio, this.particles);
       this.swingsCount++;
       this.triggerScreenShake(2.5);
+      if (target.hookType === 'bungee') this.showCombo('⚡ BUNGEE HOOK!');
+      else if (target.hookType === 'boost') this.showCombo('🚀 ROCKET HOOK!');
+      else if (target.hookType === 'gravity') this.showCombo('🌀 GRAVITY HOOK!');
     } else {
       this.player.vx = 420;
       this.player.vy = -120;
@@ -648,6 +838,9 @@ class Game {
           this.physics.attachHook(this.player, best, audio, this.particles);
           this.swingsCount++;
           this.triggerScreenShake(2.5);
+          if (best.hookType === 'bungee') this.showCombo('⚡ BUNGEE HOOK!');
+          else if (best.hookType === 'boost') this.showCombo('🚀 ROCKET HOOK!');
+          else if (best.hookType === 'gravity') this.showCombo('🌀 GRAVITY HOOK!');
         }
       }
 
@@ -668,10 +861,18 @@ class Game {
         }
       );
 
-      // Endless procedural expansion
+      // Endless procedural expansion and Rivals update
       if (this.isEndless) {
         this.endlessGen.extend(this.player.x + 2200);
         this.endlessGen.cull(this.player.x);
+
+        if (this.rivals) {
+          this.rivals.update(dt, this.player, this.currentLevel, this.particles, audio, (rivalName) => {
+            this.showCombo(`🏆 OVERTAKEN: ${rivalName}!`);
+            if (audio && audio.playOvertake) audio.playOvertake();
+            this.particles.emitVictoryConfetti(this.player.x, this.player.y - 20, 25);
+          });
+        }
 
         const distMeters = Math.max(0, Math.floor((this.player.x - 120) / 30));
         this.endlessDistance = distMeters;
@@ -779,6 +980,11 @@ class Game {
 
     // 7. Draw Grappling Rope
     this.drawRope(ctx);
+
+    // 7.5. Draw Rival Stickmen Hooks (Endless Mode)
+    if (this.isEndless && this.rivals) {
+      this.rivals.draw(ctx);
+    }
 
     // 8. Draw Stickman Player
     if (this.state !== 'GAMEOVER') {
@@ -1062,6 +1268,13 @@ class Game {
     for (const a of this.currentLevel.anchors) {
       const isTargeted = a === this.targetedAnchor;
       const isConnected = this.player.isHooked && this.player.hookTarget === a;
+      const hookType = a.hookType || 'standard';
+
+      // Pick theme color based on hookType
+      let primaryColor = '#00e5ff';
+      if (hookType === 'bungee') primaryColor = '#ff007f';
+      else if (hookType === 'boost') primaryColor = '#ffb700';
+      else if (hookType === 'gravity') primaryColor = '#b026ff';
 
       // Connecting tether beam if dynamic moving anchor
       if (a.moving) {
@@ -1073,13 +1286,55 @@ class Game {
         ctx.stroke();
       }
 
+      // Special Hook Ambient Visuals
+      if (hookType === 'boost') {
+        // Rocket thruster fins around pin
+        ctx.save();
+        ctx.translate(a.x, a.y);
+        ctx.strokeStyle = primaryColor;
+        ctx.lineWidth = 2;
+        for (let fi = 0; fi < 4; fi++) {
+          const fa = (fi * Math.PI) / 2 + time * 0.6;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(fa) * (a.radius + 3), Math.sin(fa) * (a.radius + 3));
+          ctx.lineTo(Math.cos(fa) * (a.radius + 9), Math.sin(fa) * (a.radius + 9));
+          ctx.stroke();
+        }
+        ctx.restore();
+      } else if (hookType === 'gravity') {
+        // Swirling gravitational vortex arcs
+        ctx.save();
+        ctx.translate(a.x, a.y);
+        ctx.rotate(time * 3);
+        ctx.strokeStyle = 'rgba(176, 38, 255, 0.7)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, a.radius + 7, 0, Math.PI * 0.8);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, 0, a.radius + 7, Math.PI, Math.PI * 1.8);
+        ctx.stroke();
+        ctx.restore();
+      } else if (hookType === 'bungee') {
+        // Coiled elastic spring ring
+        ctx.save();
+        ctx.translate(a.x, a.y);
+        const bPulse = Math.sin(time * 8) * 2;
+        ctx.strokeStyle = 'rgba(255, 0, 127, 0.6)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, a.radius + 6 + bPulse, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       // Outer Pulsing Target Highlight Ring
       if (isTargeted) {
         const ringRadius = a.radius + 10 + Math.sin(time * 6) * 4;
-        ctx.strokeStyle = isConnected ? '#ff3366' : '#00e5ff';
+        ctx.strokeStyle = isConnected ? '#ffffff' : primaryColor;
         ctx.lineWidth = 2.5;
-        ctx.shadowColor = isConnected ? '#ff3366' : '#00e5ff';
-        ctx.shadowBlur = 14;
+        ctx.shadowColor = primaryColor;
+        ctx.shadowBlur = 15;
 
         ctx.beginPath();
         ctx.arc(a.x, a.y, ringRadius, 0, Math.PI * 2);
@@ -1088,9 +1343,9 @@ class Game {
       }
 
       // Main Anchor Pin
-      ctx.fillStyle = isConnected ? '#ff3366' : '#ffffff';
-      ctx.shadowColor = isConnected ? '#ff3366' : '#00e5ff';
-      ctx.shadowBlur = 10;
+      ctx.fillStyle = isConnected ? '#ffffff' : primaryColor;
+      ctx.shadowColor = primaryColor;
+      ctx.shadowBlur = isConnected ? 16 : 10;
 
       ctx.beginPath();
       ctx.arc(a.x, a.y, a.radius, 0, Math.PI * 2);
@@ -1100,7 +1355,13 @@ class Game {
       // Inner Anchor Core
       ctx.fillStyle = '#121420';
       ctx.beginPath();
-      ctx.arc(a.x, a.y, a.radius * 0.5, 0, Math.PI * 2);
+      ctx.arc(a.x, a.y, a.radius * 0.52, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Pin Type Center Emblem
+      ctx.fillStyle = primaryColor;
+      ctx.beginPath();
+      ctx.arc(a.x, a.y, a.radius * 0.22, 0, Math.PI * 2);
       ctx.fill();
     }
   }
@@ -1111,14 +1372,33 @@ class Game {
 
     const a = this.player.hookTarget;
     const p = this.player;
+    const hookType = a.hookType || 'standard';
+
+    let ropeGlow = '#00e5ff';
+    let ropeCore = '#ffffff';
+    let ringColor = '#ff3366';
+
+    if (hookType === 'bungee') {
+      ropeGlow = '#ff007f';
+      ropeCore = '#ff80bf';
+      ringColor = '#ff007f';
+    } else if (hookType === 'boost') {
+      ropeGlow = '#ffb700';
+      ropeCore = '#fff2a8';
+      ringColor = '#ff9900';
+    } else if (hookType === 'gravity') {
+      ropeGlow = '#b026ff';
+      ropeCore = '#e0aaff';
+      ringColor = '#b026ff';
+    }
 
     ctx.save();
 
     // High tension glowing laser rope
-    ctx.strokeStyle = '#ffffff';
+    ctx.strokeStyle = ropeCore;
     ctx.lineWidth = 3.5;
-    ctx.shadowColor = '#00e5ff';
-    ctx.shadowBlur = 12;
+    ctx.shadowColor = ropeGlow;
+    ctx.shadowBlur = 14;
 
     ctx.beginPath();
     ctx.moveTo(a.x, a.y);
@@ -1126,7 +1406,7 @@ class Game {
     ctx.stroke();
 
     // Inner bright beam core
-    ctx.strokeStyle = '#00e5ff';
+    ctx.strokeStyle = ropeGlow;
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(a.x, a.y);
@@ -1134,7 +1414,7 @@ class Game {
     ctx.stroke();
 
     // Anchor hook ring
-    ctx.strokeStyle = '#ff3366';
+    ctx.strokeStyle = ringColor;
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.arc(a.x, a.y, a.radius + 4, 0, Math.PI * 2);

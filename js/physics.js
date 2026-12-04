@@ -44,37 +44,83 @@ class PhysicsEngine {
     player.ropeLength = Math.max(70, dist);
     player.targetRopeLength = player.ropeLength;
 
-    // Slight initial spring pull for satisfying snap
+    const hookType = anchor.hookType || 'standard';
     const nx = (player.x - anchor.x) / dist;
     const ny = (player.y - anchor.y) / dist;
-    player.vx -= nx * 80;
-    player.vy -= ny * 80;
 
-    if (audio) audio.playHook();
-    if (particles) particles.emitHookSparks(anchor.x, anchor.y);
+    if (hookType === 'bungee') {
+      player.vx -= nx * 130;
+      player.vy -= ny * 130;
+      if (audio && audio.playBungee) audio.playBungee();
+      else if (audio) audio.playHook();
+      if (particles && particles.emitBungeeSparks) particles.emitBungeeSparks(anchor.x, anchor.y);
+      else if (particles) particles.emitHookSparks(anchor.x, anchor.y);
+    } else if (hookType === 'boost') {
+      player.vx -= nx * 90;
+      player.vy -= ny * 90;
+      if (audio) audio.playHook();
+      if (particles) particles.emitHookSparks(anchor.x, anchor.y, '#ffb700');
+    } else if (hookType === 'gravity') {
+      player.vx -= nx * 110;
+      player.vy -= ny * 110;
+      if (audio) audio.playHook();
+      if (particles && particles.emitGravityRipples) particles.emitGravityRipples(anchor.x, anchor.y);
+      else if (particles) particles.emitHookSparks(anchor.x, anchor.y, '#b026ff');
+    } else {
+      player.vx -= nx * 80;
+      player.vy -= ny * 80;
+      if (audio) audio.playHook();
+      if (particles) particles.emitHookSparks(anchor.x, anchor.y);
+    }
 
     return true;
   }
 
   // Release rope and launch stickman
-  releaseHook(player, audio) {
+  releaseHook(player, audio, particles = null, onSpecialFling = null) {
     if (!player.isHooked) return;
 
-    player.isHooked = false;
     const anchor = player.hookTarget;
+    const hookType = (anchor && anchor.hookType) || 'standard';
+
+    player.isHooked = false;
     player.hookTarget = null;
 
-    // Fling bonus: if releasing on an upward swing arc, award momentum boost!
-    if (player.vy < -50 && player.vx > 100) {
-      player.vx *= 1.14;
-      player.vy *= 1.10;
+    if (hookType === 'bungee') {
+      // Slingshot catapult boost!
+      player.vx = Math.max(player.vx * 1.32, 600);
+      player.vy = Math.min(player.vy * 1.25, -200);
+      if (audio && audio.playBungee) audio.playBungee();
+      else if (audio) audio.playRelease();
+      if (onSpecialFling) onSpecialFling('💥 BUNGEE SLINGSHOT!');
+    } else if (hookType === 'boost') {
+      // Rocket thruster forward burst!
+      player.vx = Math.max(player.vx, 450) + 380;
+      player.vy = Math.min(player.vy - 180, -220);
+      if (audio && audio.playRocket) audio.playRocket();
+      else if (audio) audio.playRelease();
+      if (particles && particles.emitRocketFlames) {
+        particles.emitRocketFlames(player.x, player.y, Math.atan2(player.vy, player.vx));
+      }
+      if (onSpecialFling) onSpecialFling('🚀 ROCKET BURST!');
+    } else if (hookType === 'gravity') {
+      // Gravity orbital sling!
+      player.vx = Math.max(player.vx * 1.24, 550);
+      player.vy = Math.min(player.vy * 1.15, -180);
+      if (audio) audio.playRelease();
+      if (onSpecialFling) onSpecialFling('🌀 GRAVITY ORBIT!');
+    } else {
+      // Standard fling bonus on upswing
+      if (player.vy < -50 && player.vx > 100) {
+        player.vx *= 1.14;
+        player.vy *= 1.10;
+      }
+      if (audio) audio.playRelease();
     }
 
     // Set somersault spin based on release speed
     const speed = Math.hypot(player.vx, player.vy);
-    player.angularVel = Math.sign(player.vx) * Math.min(20, Math.max(5, speed * 0.016));
-
-    if (audio) audio.playRelease();
+    player.angularVel = Math.sign(player.vx) * Math.min(22, Math.max(5, speed * 0.016));
   }
 
   update(player, level, dt, audio, particles, onCrash, onWin, onBoost, onBounce) {
@@ -166,10 +212,19 @@ class PhysicsEngine {
         player.vy -= ny * radialVel;
       }
 
+      // Special hook dynamic adjustments
+      const hookType = (anchor && anchor.hookType) || 'standard';
+      let boostFactor = 0.9995;
+      if (hookType === 'gravity') {
+        boostFactor = 1.002; // accelerates orbit around gravity vortex!
+      } else if (hookType === 'bungee') {
+        boostFactor = 0.9998;
+      }
+
       // Slight centrifugal acceleration boost along the tangent
       const tangVel = player.vx * tx + player.vy * ty;
-      player.vx = tx * tangVel * 0.9995;
-      player.vy = ty * tangVel * 0.9995;
+      player.vx = tx * tangVel * boostFactor;
+      player.vy = ty * tangVel * boostFactor;
     }
 
     // Dynamic rotation matches rope angle

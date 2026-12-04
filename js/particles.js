@@ -104,8 +104,8 @@ class ParticleSystem {
   }
 
   // Hook snap spark burst
-  emitHookSparks(x, y) {
-    const colors = ['#00e5ff', '#ffffff', '#ff9900'];
+  emitHookSparks(x, y, customColor = null) {
+    const colors = customColor ? [customColor, '#ffffff', '#ff9900'] : ['#00e5ff', '#ffffff', '#ff9900'];
     for (let i = 0; i < 18; i++) {
       const angle = Math.random() * Math.PI * 2;
       const speed = 120 + Math.random() * 220;
@@ -114,7 +114,50 @@ class ParticleSystem {
         new Particle(x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, color, 6, 0.35, 'spark')
       );
     }
-    this.particles.push(new Particle(x, y, 0, 0, '#00e5ff', 12, 0.3, 'ring'));
+    this.particles.push(new Particle(x, y, 0, 0, customColor || '#00e5ff', 12, 0.3, 'ring'));
+  }
+
+  // Bungee spring sparks
+  emitBungeeSparks(x, y) {
+    const colors = ['#ff007f', '#ff69b4', '#ffffff'];
+    for (let i = 0; i < 20; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = 140 + Math.random() * 240;
+      const color = colors[Math.floor(Math.random() * colors.length)];
+      this.particles.push(
+        new Particle(x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, color, 6, 0.4, 'spark')
+      );
+    }
+    this.particles.push(new Particle(x, y, 0, 0, '#ff007f', 16, 0.35, 'ring'));
+  }
+
+  // Rocket thruster burst trail
+  emitRocketFlames(x, y, launchAngle) {
+    const backAngle = launchAngle + Math.PI;
+    const colors = ['#ff3300', '#ff9900', '#ffcc00', '#ffffff'];
+    for (let i = 0; i < 28; i++) {
+      const angle = backAngle + (Math.random() - 0.5) * 0.9;
+      const speed = 250 + Math.random() * 450;
+      const color = colors[Math.floor(Math.random() * colors.length)];
+      this.particles.push(
+        new Particle(x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, color, 5 + Math.random() * 5, 0.45, 'star')
+      );
+    }
+    this.particles.push(new Particle(x, y, 0, 0, '#ff9900', 22, 0.4, 'ring'));
+  }
+
+  // Gravity vortex ripples
+  emitGravityRipples(x, y) {
+    const colors = ['#b026ff', '#7928ca', '#ffffff'];
+    for (let i = 0; i < 18; i++) {
+      const angle = (i / 18) * Math.PI * 2;
+      const speed = 100 + Math.random() * 80;
+      const color = colors[i % colors.length];
+      this.particles.push(
+        new Particle(x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, color, 5, 0.5, 'circle')
+      );
+    }
+    this.particles.push(new Particle(x, y, 0, 0, '#b026ff', 18, 0.45, 'ring'));
   }
 
   // Trampoline bounce burst
